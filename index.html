@@ -28,7 +28,9 @@
     .bar-fill { height: 100%; }
     .bar-value { text-align: right; white-space: nowrap; }
     .chart-note { color: #555; font-size: 12px; margin-top: .5rem; }
-    @media (max-width: 600px) { #map { height: 68vh; } }
+    #trend-section { margin-top: 1.5rem; }
+    #trend-chart-wrap { position: relative; height: 420px; width: 100%; }
+    @media (max-width: 600px) { #map { height: 68vh; } #trend-chart-wrap { height: 520px; } }
   </style>
 </head>
 <body>
@@ -44,8 +46,14 @@
   </div>
   <p id="status" role="status"></p>
   <div id="map"></div>
+  <section id="trend-section">
+    <h2>Selected measurements over time</h2>
+    <p>Each line shows the yearly average across stations; each measurement has its own vertical scale.</p>
+    <div id="trend-chart-wrap"><canvas id="trend-chart" role="img" aria-label="Selected water quality measurements averaged by year"></canvas></div>
+  </section>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script>
     const map = L.map('map').setView([39.1, -76.5], 10);
 
@@ -64,6 +72,7 @@
     let years = [];
     let selectedMeasurements = [];
     let currentYear = null;
+    let trendChart = null;
 
     function numericValue(value) {
       if (value === null || value === undefined || String(value).trim() === '') return null;
@@ -93,14 +102,8 @@
 
         if (!groups.has(key)) {
           groups.set(key, {
-            feature: {
-              ...feature,
-              properties: { ...properties, year }
-            },
-            sums: {},
-            counts: {},
-            dates: new Set(),
-            recordCount: 0
+            feature: { ...feature, properties: { ...properties, year } },
+            sums: {}, counts: {}, dates: new Set(), recordCount: 0
           });
         }
 
@@ -186,6 +189,68 @@
       return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(station)} — ${escapeHtml(properties.year)}</h3><div>Collection Date(s): ${escapeHtml(date)}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Displayed values are averages of numeric measurements at this station during this year. Bars are scaled to the largest absolute selected value; values retain their own units.</div></div>`;
     }
 
+    function renderTrendChart() {
+      const canvas = document.getElementById('trend-chart');
+      const datasets = selectedMeasurements.map((name, index) => {
+        const yearlyValues = years.map(year => {
+          const stationValues = features
+            .filter(feature => Number(feature.properties.year) === year)
+            .map(feature => numericValue(feature.properties[name]))
+            .filter(value => value !== null);
+          if (!stationValues.length) return null;
+          return stationValues.reduce((sum, value) => sum + value, 0) / stationValues.length;
+        });
+        const axisId = `axis-${index}`;
+        return {
+          label: name,
+          data: yearlyValues,
+          borderColor: measurementColors[name],
+          backgroundColor: measurementColors[name],
+          pointBackgroundColor: measurementColors[name],
+          pointRadius: 4,
+          borderWidth: 2,
+          tension: 0.2,
+          spanGaps: false,
+          yAxisID: axisId
+        };
+      });
+
+      const scales = {
+        x: { title: { display: true, text: 'Year' }, grid: { color: '#e5e7eb' } }
+      };
+      selectedMeasurements.forEach((name, index) => {
+        const axisId = `axis-${index}`;
+        scales[axisId] = {
+          type: 'linear',
+          display: selectedMeasurements.length > 0,
+          position: index % 2 === 0 ? 'left' : 'right',
+          title: { display: true, text: name, color: measurementColors[name] },
+          ticks: { color: measurementColors[name], maxTicksLimit: 6 },
+          grid: { drawOnChartArea: index === 0, color: '#e5e7eb' }
+        };
+      });
+
+      if (trendChart) trendChart.destroy();
+      trendChart = new Chart(canvas, {
+        type: 'line',
+        data: { labels: years, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: {
+              callbacks: {
+                label: context => `${context.dataset.label}: ${context.parsed.y === null ? 'No data' : formatValue(context.parsed.y)}`
+              }
+            }
+          },
+          scales
+        }
+      });
+    }
+
     function renderMap() {
       if (currentYear === null) return;
       label.textContent = currentYear;
@@ -235,6 +300,7 @@
           statusEl.textContent = '';
           selectedMeasurements = [...measurementsEl.querySelectorAll('input:checked')].map(input => input.value);
           renderMap();
+          renderTrendChart();
         });
 
         const labelEl = document.createElement('label');
@@ -270,6 +336,7 @@
           renderMap();
         });
         renderMap();
+        renderTrendChart();
       })
       .catch(error => {
         statusEl.textContent = error.message;
