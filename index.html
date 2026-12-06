@@ -3,19 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Change over time</title>
+  <title>Water quality over time</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
-    #map { height: 75vh; }
     body { font: 16px sans-serif; margin: 1rem; }
+    #map { height: 75vh; min-height: 420px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1rem 0; }
+    #measurements { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
+    #measurements label { white-space: nowrap; }
+    .chart-popup { min-width: 220px; }
+    .chart-title { margin: 0 0 .5rem; font-size: 1rem; }
+    .bar-chart { display: flex; flex-direction: column; gap: 5px; }
+    .bar-row { display: grid; grid-template-columns: minmax(100px, 1fr) 100px 48px; align-items: center; gap: 6px; font-size: 12px; }
+    .bar-track { height: 12px; background: #e5e7eb; border-radius: 2px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #155eef; }
+    .bar-value { text-align: right; white-space: nowrap; }
+    .chart-note { color: #555; font-size: 12px; margin-top: .5rem; }
+    @media (max-width: 600px) { #map { height: 68vh; } }
   </style>
 </head>
 <body>
-  <h1>Change over time</h1>
-  <label>
-    Year: <strong id="year-label"></strong>
-    <input id="year-slider" type="range" min="0" max="0" value="0">
-  </label>
+  <h1>Water quality over time</h1>
+  <div class="controls">
+    <label>Year: <strong id="year-label"></strong>
+      <input id="year-slider" type="range" min="0" max="0" value="0">
+    </label>
+    <fieldset>
+      <legend>Measurements to chart (select up to 4)</legend>
+      <div id="measurements">Loading measurements…</div>
+    </fieldset>
+  </div>
+  <p id="status" role="status"></p>
   <div id="map"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -29,28 +47,102 @@
 
     const slider = document.getElementById('year-slider');
     const label = document.getElementById('year-label');
+    const measurementsEl = document.getElementById('measurements');
+    const statusEl = document.getElementById('status');
     let features = [];
+    let years = [];
+    let selectedMeasurements = [];
+    let currentYear = null;
 
-    function showYear(year) {
-      label.textContent = year;
+    function numericValue(value) {
+      if (value === null || value === undefined || String(value).trim() === '') return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    }
 
+    function availableMeasurements(data) {
+      const excluded = new Set(['year', 'Station ID', 'Collection Date', 'Latitude', 'Longitude']);
+      const keys = new Set();
+      data.forEach(feature => {
+        Object.entries(feature.properties || {}).forEach(([key, value]) => {
+          if (!excluded.has(key) && numericValue(value) !== null) keys.add(key);
+        });
+      });
+      return [...keys].sort((a, b) => a.localeCompare(b));
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[character]));
+    }
+
+    function formatValue(value) {
+      return Number(value).toLocaleString(undefined, { maximumSignificantDigits: 5 });
+    }
+
+    function chartHtml(feature) {
+      const properties = feature.properties || {};
+      const station = properties['Station ID'] || 'Station';
+      const date = properties['Collection Date'] || '';
+      const values = selectedMeasurements
+        .map(name => ({ name, value: numericValue(properties[name]) }))
+        .filter(item => item.value !== null);
+      const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
+      const rows = values.length ? values.map(item => {
+        const width = maxMagnitude === 0 ? 0 : Math.max(2, Math.abs(item.value) / maxMagnitude * 100);
+        return `<div class="bar-row" title="${escapeHtml(item.name)}: ${formatValue(item.value)}"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
+      }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
+
+      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(station)} — ${escapeHtml(properties.year)}</h3><div>${escapeHtml(date)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Bars are scaled to the largest absolute selected value at this point; values retain their own units.</div></div>`;
+    }
+
+    function renderMap() {
+      if (currentYear === null) return;
+      label.textContent = currentYear;
       if (window.changeLayer) map.removeLayer(window.changeLayer);
 
       window.changeLayer = L.geoJSON(features.filter(feature =>
-        Number(feature.properties.year) === year
+        Number(feature.properties && feature.properties.year) === currentYear
       ), {
-        style: {
-          color: '#155eef',
-          weight: 2,
-          fillOpacity: 0.4
-        },
-        pointToLayer: (_feature, latlng) =>
-          L.circleMarker(latlng, { radius: 6, color: '#155eef' }),
-        onEachFeature: (feature, layer) => {
-          const name = feature.properties.name || 'Feature';
-          layer.bindPopup(`${name} (${feature.properties.year})`);
-        }
+        pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
+          radius: 7, color: '#155eef', fillColor: '#155eef', fillOpacity: 0.8, weight: 1
+        }),
+        onEachFeature: (feature, layer) => layer.bindPopup(chartHtml(feature), { maxWidth: 420 })
       }).addTo(map);
+    }
+
+    function setupMeasurementChoices(names) {
+      measurementsEl.textContent = '';
+      if (!names.length) {
+        measurementsEl.textContent = 'No numeric measurement properties found.';
+        return;
+      }
+
+      selectedMeasurements = names.slice(0, 3);
+      names.forEach((name, index) => {
+        const id = `measurement-${index}`;
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.id = id;
+        checkbox.value = name;
+        checkbox.checked = selectedMeasurements.includes(name);
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked && selectedMeasurements.length >= 4) {
+            checkbox.checked = false;
+            statusEl.textContent = 'Select no more than 4 measurements at once.';
+            return;
+          }
+          statusEl.textContent = '';
+          selectedMeasurements = [...measurementsEl.querySelectorAll('input:checked')].map(input => input.value);
+          renderMap();
+        });
+
+        const labelEl = document.createElement('label');
+        labelEl.htmlFor = id;
+        labelEl.append(checkbox, document.createTextNode(` ${name}`));
+        measurementsEl.appendChild(labelEl);
+      });
     }
 
     fetch('./e_bwb_project.geojson')
@@ -58,25 +150,27 @@
         if (!response.ok) throw new Error(`Could not load GeoJSON: ${response.status}`);
         return response.json();
       })
-      
       .then(geojson => {
-        features = geojson.features;
-        const years = [...new Set(features.map(f => Number(f.properties.year)))]
-          .filter(Number.isFinite)
+        if (!Array.isArray(geojson.features)) throw new Error('The GeoJSON must contain a features array.');
+        features = geojson.features.filter(feature => feature && feature.properties);
+        years = [...new Set(features.map(feature => Number(feature.properties.year)).filter(Number.isFinite))]
           .sort((a, b) => a - b);
+        if (!years.length) throw new Error('No numeric year properties found.');
 
-        if (!years.length) throw new Error('No numeric year properties found');
-      
+        setupMeasurementChoices(availableMeasurements(features));
         slider.min = 0;
         slider.max = years.length - 1;
         slider.value = 0;
-        slider.addEventListener('input', () => showYear(years[Number(slider.value)]));
-        showYear(years[0]);
+        currentYear = years[0];
+        slider.addEventListener('input', () => {
+          currentYear = years[Number(slider.value)];
+          renderMap();
+        });
+        renderMap();
       })
       .catch(error => {
-        document.body.insertAdjacentHTML('beforeend', `<p>${error.message}</p>`);
+        statusEl.textContent = error.message;
       });
-      
   </script>
 </body>
 </html>
