@@ -9,9 +9,9 @@
     body { font: 16px sans-serif; margin: 1rem; }
     #map { height: 75vh; min-height: 420px; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1rem 0; }
-    #measurements { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
-    #measurements label { white-space: nowrap; }
-    .measurement-key { display: inline-block; width: .75rem; height: .75rem; margin-right: .25rem; border-radius: 2px; vertical-align: -1px; }
+    #measurements { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+    #measurements label { display: inline-flex; align-items: center; gap: .35rem; }
+    .measurement-color { width: 2rem; height: 1.5rem; padding: 1px; border: 1px solid #999; border-radius: 3px; cursor: pointer; }
     .leaflet-div-icon.point-chart-icon { background: transparent; border: 0; }
     .point-chart { position: relative; width: 112px; height: 90px; box-sizing: border-box; padding: 3px 5px 15px; background: rgba(255,255,255,.94); border: 1px solid #536273; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
     .point-chart-bars { height: 68px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; border-bottom: 1px solid #6b7280; }
@@ -40,7 +40,7 @@
       <input id="year-slider" type="range" min="0" max="0" value="0">
     </label>
     <fieldset>
-      <legend>Measurements to chart (select up to 4)</legend>
+      <legend>Measurements to chart (select up to 4; choose a color for each)</legend>
       <div id="measurements">Loading measurements…</div>
     </fieldset>
   </div>
@@ -56,7 +56,6 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script>
     const map = L.map('map').setView([39.1, -76.5], 10);
-
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
@@ -66,7 +65,7 @@
     const label = document.getElementById('year-label');
     const measurementsEl = document.getElementById('measurements');
     const statusEl = document.getElementById('status');
-    const chartColors = ['#d73027', '#4575b4', '#1a9850', '#984ea3'];
+    const defaultColors = ['#d73027', '#4575b4', '#1a9850', '#984ea3'];
     let measurementColors = {};
     let features = [];
     let years = [];
@@ -80,38 +79,29 @@
       return Number.isFinite(number) ? number : null;
     }
 
-    // Average each numeric measurement for each station within each year.
-    // Records without a station ID are grouped by their coordinates instead.
     function averageByStationAndYear(records) {
       const groups = new Map();
       const excluded = new Set(['year', 'Station ID', 'Collection Date', 'Latitude', 'Longitude']);
-
       records.forEach(feature => {
         const properties = feature.properties || {};
         const year = Number(properties.year);
         if (!Number.isFinite(year)) return;
-
-        const station = properties['Station ID'];
         const geometry = feature.geometry || {};
         const coordinates = geometry.type === 'Point' && Array.isArray(geometry.coordinates)
-          ? geometry.coordinates
-          : [properties.Longitude, properties.Latitude];
+          ? geometry.coordinates : [properties.Longitude, properties.Latitude];
         const locationKey = coordinates.map(value => Number(value).toFixed(6)).join(',');
-        const pointKey = station ? `station:${station}` : `location:${locationKey}`;
+        const pointKey = properties['Station ID'] ? `station:${properties['Station ID']}` : `location:${locationKey}`;
         const key = `${year}|${pointKey}`;
-
         if (!groups.has(key)) {
           groups.set(key, {
             feature: { ...feature, properties: { ...properties, year } },
             sums: {}, counts: {}, dates: new Set(), recordCount: 0
           });
         }
-
         const group = groups.get(key);
         group.recordCount += 1;
         const date = properties['Collection Date'];
-        if (date !== null && date !== undefined && String(date).trim() !== '') group.dates.add(String(date));
-
+        if (date != null && String(date).trim() !== '') group.dates.add(String(date));
         Object.entries(properties).forEach(([name, value]) => {
           if (excluded.has(name)) return;
           const number = numericValue(value);
@@ -120,12 +110,9 @@
           group.counts[name] = (group.counts[name] || 0) + 1;
         });
       });
-
       return [...groups.values()].map(group => {
         const properties = { ...group.feature.properties };
-        Object.entries(group.sums).forEach(([name, sum]) => {
-          properties[name] = sum / group.counts[name];
-        });
+        Object.entries(group.sums).forEach(([name, sum]) => { properties[name] = sum / group.counts[name]; });
         properties['Records averaged'] = group.recordCount;
         properties['Collection Dates'] = [...group.dates].sort();
         if (group.dates.size === 1) properties['Collection Date'] = [...group.dates][0];
@@ -138,11 +125,9 @@
     function availableMeasurements(data) {
       const excluded = new Set(['year', 'Station ID', 'Collection Date', 'Collection Dates', 'Records averaged', 'Latitude', 'Longitude']);
       const keys = new Set();
-      data.forEach(feature => {
-        Object.entries(feature.properties || {}).forEach(([key, value]) => {
-          if (!excluded.has(key) && numericValue(value) !== null) keys.add(key);
-        });
-      });
+      data.forEach(feature => Object.entries(feature.properties || {}).forEach(([key, value]) => {
+        if (!excluded.has(key) && numericValue(value) !== null) keys.add(key);
+      }));
       return [...keys].sort((a, b) => a.localeCompare(b));
     }
 
@@ -158,9 +143,9 @@
 
     function valuesFor(feature) {
       const properties = feature.properties || {};
-      return selectedMeasurements
-        .map(name => ({ name, value: numericValue(properties[name]), color: measurementColors[name] }))
-        .filter(item => item.value !== null);
+      return selectedMeasurements.map(name => ({
+        name, value: numericValue(properties[name]), color: measurementColors[name]
+      })).filter(item => item.value !== null);
     }
 
     function pointChartHtml(feature) {
@@ -169,82 +154,55 @@
       const columns = values.map(item => {
         const height = maxMagnitude === 0 ? 2 : Math.max(3, Math.abs(item.value) / maxMagnitude * 45);
         const formatted = formatValue(item.value);
-        const labelText = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
-        return `<div class="point-chart-column" title="${escapeHtml(item.name)}: ${escapeHtml(formatted)}"><span class="point-chart-value" style="--bar-height:${height}px">${escapeHtml(labelText)}</span><span class="point-chart-bar" style="height:${height}px;background:${item.color}"></span></div>`;
+        const shortValue = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
+        return `<div class="point-chart-column" title="${escapeHtml(item.name)}: ${escapeHtml(formatted)}"><span class="point-chart-value" style="--bar-height:${height}px">${escapeHtml(shortValue)}</span><span class="point-chart-bar" style="height:${height}px;background:${item.color}"></span></div>`;
       }).join('');
-      const empty = '<span class="point-chart-empty">No data</span>';
-      return `<div class="point-chart" aria-label="Selected measurements bar chart"><div class="point-chart-bars">${columns || empty}</div><span class="point-chart-dot"></span></div>`;
+      return `<div class="point-chart" aria-label="Selected measurements bar chart"><div class="point-chart-bars">${columns || '<span class="point-chart-empty">No data</span>'}</div><span class="point-chart-dot"></span></div>`;
     }
 
     function popupHtml(feature) {
       const properties = feature.properties || {};
-      const station = properties['Station ID'] || 'Station';
-      const date = properties['Collection Date'] || '';
       const values = valuesFor(feature);
       const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
       const rows = values.length ? values.map(item => {
         const width = maxMagnitude === 0 ? 0 : Math.max(2, Math.abs(item.value) / maxMagnitude * 100);
         return `<div class="bar-row"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%;background:${item.color}"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
       }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
-      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(station)} — ${escapeHtml(properties.year)}</h3><div>Collection Date(s): ${escapeHtml(date)}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Displayed values are averages of numeric measurements at this station during this year. Bars are scaled to the largest absolute selected value; values retain their own units.</div></div>`;
+      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.year)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Values are yearly station averages; bars are scaled to the largest absolute selected value.</div></div>`;
     }
 
     function renderTrendChart() {
-      const canvas = document.getElementById('trend-chart');
       const datasets = selectedMeasurements.map((name, index) => {
         const yearlyValues = years.map(year => {
-          const stationValues = features
-            .filter(feature => Number(feature.properties.year) === year)
-            .map(feature => numericValue(feature.properties[name]))
-            .filter(value => value !== null);
-          if (!stationValues.length) return null;
-          return stationValues.reduce((sum, value) => sum + value, 0) / stationValues.length;
+          const stationValues = features.filter(feature => Number(feature.properties.year) === year)
+            .map(feature => numericValue(feature.properties[name])).filter(value => value !== null);
+          return stationValues.length ? stationValues.reduce((sum, value) => sum + value, 0) / stationValues.length : null;
         });
-        const axisId = `axis-${index}`;
         return {
-          label: name,
-          data: yearlyValues,
-          borderColor: measurementColors[name],
-          backgroundColor: measurementColors[name],
-          pointBackgroundColor: measurementColors[name],
-          pointRadius: 4,
-          borderWidth: 2,
-          tension: 0.2,
-          spanGaps: false,
-          yAxisID: axisId
+          label: name, data: yearlyValues,
+          borderColor: measurementColors[name], backgroundColor: measurementColors[name],
+          pointBackgroundColor: measurementColors[name], pointRadius: 4, borderWidth: 2,
+          tension: 0.2, spanGaps: false, yAxisID: `axis-${index}`
         };
       });
-
-      const scales = {
-        x: { title: { display: true, text: 'Year' }, grid: { color: '#e5e7eb' } }
-      };
+      const scales = { x: { title: { display: true, text: 'Year' }, grid: { color: '#e5e7eb' } } };
       selectedMeasurements.forEach((name, index) => {
-        const axisId = `axis-${index}`;
-        scales[axisId] = {
-          type: 'linear',
-          display: selectedMeasurements.length > 0,
-          position: index % 2 === 0 ? 'left' : 'right',
+        scales[`axis-${index}`] = {
+          type: 'linear', display: true, position: index % 2 === 0 ? 'left' : 'right',
           title: { display: true, text: name, color: measurementColors[name] },
           ticks: { color: measurementColors[name], maxTicksLimit: 6 },
           grid: { drawOnChartArea: index === 0, color: '#e5e7eb' }
         };
       });
-
       if (trendChart) trendChart.destroy();
-      trendChart = new Chart(canvas, {
-        type: 'line',
-        data: { labels: years, datasets },
+      trendChart = new Chart(document.getElementById('trend-chart'), {
+        type: 'line', data: { labels: years, datasets },
         options: {
-          responsive: true,
-          maintainAspectRatio: false,
+          responsive: true, maintainAspectRatio: false,
           interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: { position: 'bottom' },
-            tooltip: {
-              callbacks: {
-                label: context => `${context.dataset.label}: ${context.parsed.y === null ? 'No data' : formatValue(context.parsed.y)}`
-              }
-            }
+            tooltip: { callbacks: { label: context => `${context.dataset.label}: ${context.parsed.y === null ? 'No data' : formatValue(context.parsed.y)}` } }
           },
           scales
         }
@@ -255,22 +213,18 @@
       if (currentYear === null) return;
       label.textContent = currentYear;
       if (window.changeLayer) map.removeLayer(window.changeLayer);
-
-      window.changeLayer = L.geoJSON(features.filter(feature =>
-        Number(feature.properties && feature.properties.year) === currentYear
-      ), {
+      window.changeLayer = L.geoJSON(features.filter(feature => Number(feature.properties.year) === currentYear), {
         pointToLayer: (feature, latlng) => L.marker(latlng, {
-          icon: L.divIcon({
-            className: 'point-chart-icon',
-            html: pointChartHtml(feature),
-            iconSize: [112, 90],
-            iconAnchor: [56, 90],
-            popupAnchor: [0, -88]
-          }),
+          icon: L.divIcon({ className: 'point-chart-icon', html: pointChartHtml(feature), iconSize: [112, 90], iconAnchor: [56, 90], popupAnchor: [0, -88] }),
           riseOnHover: true
         }),
         onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature), { maxWidth: 420 })
       }).addTo(map);
+    }
+
+    function renderViews() {
+      renderMap();
+      renderTrendChart();
     }
 
     function setupMeasurementChoices(names) {
@@ -279,38 +233,38 @@
         measurementsEl.textContent = 'No numeric measurement properties found.';
         return;
       }
-
-      names.forEach((name, index) => {
-        measurementColors[name] = chartColors[index % chartColors.length];
-      });
+      names.forEach((name, index) => { measurementColors[name] = defaultColors[index % defaultColors.length]; });
       selectedMeasurements = names.slice(0, 3);
       names.forEach((name, index) => {
-        const id = `measurement-${index}`;
+        const wrapper = document.createElement('label');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
-        checkbox.id = id;
         checkbox.value = name;
         checkbox.checked = selectedMeasurements.includes(name);
+        checkbox.setAttribute('aria-label', `Show ${name}`);
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.className = 'measurement-color';
+        colorInput.value = measurementColors[name];
+        colorInput.title = `Choose chart color for ${name}`;
+        colorInput.setAttribute('aria-label', `Choose color for ${name}`);
+        colorInput.addEventListener('input', () => {
+          measurementColors[name] = colorInput.value;
+          renderViews();
+        });
         checkbox.addEventListener('change', () => {
-          if (checkbox.checked && selectedMeasurements.length >= 4) {
+          const checked = [...measurementsEl.querySelectorAll('input[type="checkbox"]:checked')];
+          if (checkbox.checked && checked.length > 4) {
             checkbox.checked = false;
             statusEl.textContent = 'Select no more than 4 measurements at once.';
             return;
           }
           statusEl.textContent = '';
-          selectedMeasurements = [...measurementsEl.querySelectorAll('input:checked')].map(input => input.value);
-          renderMap();
-          renderTrendChart();
+          selectedMeasurements = checked.map(input => input.value);
+          renderViews();
         });
-
-        const labelEl = document.createElement('label');
-        labelEl.htmlFor = id;
-        const swatch = document.createElement('span');
-        swatch.className = 'measurement-key';
-        swatch.style.backgroundColor = measurementColors[name];
-        swatch.setAttribute('aria-hidden', 'true');
-        labelEl.append(swatch, checkbox, document.createTextNode(` ${name}`));
-        measurementsEl.appendChild(labelEl);
+        wrapper.append(colorInput, checkbox, document.createTextNode(` ${name}`));
+        measurementsEl.appendChild(wrapper);
       });
     }
 
@@ -322,10 +276,8 @@
       .then(geojson => {
         if (!Array.isArray(geojson.features)) throw new Error('The GeoJSON must contain a features array.');
         features = averageByStationAndYear(geojson.features.filter(feature => feature && feature.properties));
-        years = [...new Set(features.map(feature => Number(feature.properties.year)).filter(Number.isFinite))]
-          .sort((a, b) => a - b);
+        years = [...new Set(features.map(feature => Number(feature.properties.year)).filter(Number.isFinite))].sort((a, b) => a - b);
         if (!years.length) throw new Error('No numeric year properties found.');
-
         setupMeasurementChoices(availableMeasurements(features));
         slider.min = 0;
         slider.max = years.length - 1;
@@ -335,12 +287,9 @@
           currentYear = years[Number(slider.value)];
           renderMap();
         });
-        renderMap();
-        renderTrendChart();
+        renderViews();
       })
-      .catch(error => {
-        statusEl.textContent = error.message;
-      });
+      .catch(error => { statusEl.textContent = error.message; });
   </script>
 </body>
 </html>
