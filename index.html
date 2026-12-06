@@ -11,12 +11,21 @@
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1rem 0; }
     #measurements { display: flex; flex-wrap: wrap; gap: .4rem 1rem; }
     #measurements label { white-space: nowrap; }
+    .measurement-key { display: inline-block; width: .75rem; height: .75rem; margin-right: .25rem; border-radius: 2px; vertical-align: -1px; }
+    .leaflet-div-icon.point-chart-icon { background: transparent; border: 0; }
+    .point-chart { position: relative; width: 112px; height: 90px; box-sizing: border-box; padding: 3px 5px 15px; background: rgba(255,255,255,.94); border: 1px solid #536273; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
+    .point-chart-bars { height: 68px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; border-bottom: 1px solid #6b7280; }
+    .point-chart-column { width: 20px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+    .point-chart-value { position: absolute; bottom: calc(var(--bar-height) + 2px); font: 9px/1 sans-serif; color: #111827; white-space: nowrap; }
+    .point-chart-bar { width: 14px; min-height: 2px; border-radius: 2px 2px 0 0; }
+    .point-chart-empty { align-self: center; color: #555; font: 10px sans-serif; }
+    .point-chart-dot { position: absolute; left: 50%; bottom: -7px; width: 9px; height: 9px; transform: translateX(-50%); border: 2px solid white; border-radius: 50%; background: #1f2937; box-shadow: 0 0 2px #111; }
     .chart-popup { min-width: 220px; }
     .chart-title { margin: 0 0 .5rem; font-size: 1rem; }
-    .bar-chart { display: flex; flex-direction: column; gap: 5px; }
+    .bar-chart { display: flex; flex-direction: column; gap: 5px; margin-top: .5rem; }
     .bar-row { display: grid; grid-template-columns: minmax(100px, 1fr) 100px 48px; align-items: center; gap: 6px; font-size: 12px; }
     .bar-track { height: 12px; background: #e5e7eb; border-radius: 2px; overflow: hidden; }
-    .bar-fill { height: 100%; background: #155eef; }
+    .bar-fill { height: 100%; }
     .bar-value { text-align: right; white-space: nowrap; }
     .chart-note { color: #555; font-size: 12px; margin-top: .5rem; }
     @media (max-width: 600px) { #map { height: 68vh; } }
@@ -49,6 +58,8 @@
     const label = document.getElementById('year-label');
     const measurementsEl = document.getElementById('measurements');
     const statusEl = document.getElementById('status');
+    const chartColors = ['#d73027', '#4575b4', '#1a9850', '#984ea3'];
+    let measurementColors = {};
     let features = [];
     let years = [];
     let selectedMeasurements = [];
@@ -81,20 +92,37 @@
       return Number(value).toLocaleString(undefined, { maximumSignificantDigits: 5 });
     }
 
-    function chartHtml(feature) {
+    function valuesFor(feature) {
+      const properties = feature.properties || {};
+      return selectedMeasurements
+        .map(name => ({ name, value: numericValue(properties[name]), color: measurementColors[name] }))
+        .filter(item => item.value !== null);
+    }
+
+    function pointChartHtml(feature) {
+      const values = valuesFor(feature);
+      const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
+      const columns = values.map(item => {
+        const height = maxMagnitude === 0 ? 2 : Math.max(3, Math.abs(item.value) / maxMagnitude * 45);
+        const formatted = formatValue(item.value);
+        const labelText = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
+        return `<div class="point-chart-column" title="${escapeHtml(item.name)}: ${escapeHtml(formatted)}"><span class="point-chart-value" style="--bar-height:${height}px">${escapeHtml(labelText)}</span><span class="point-chart-bar" style="height:${height}px;background:${item.color}"></span></div>`;
+      }).join('');
+      const empty = '<span class="point-chart-empty">No data</span>';
+      return `<div class="point-chart" aria-label="Selected measurements bar chart"><div class="point-chart-bars">${columns || empty}</div><span class="point-chart-dot"></span></div>`;
+    }
+
+    function popupHtml(feature) {
       const properties = feature.properties || {};
       const station = properties['Station ID'] || 'Station';
       const date = properties['Collection Date'] || '';
-      const values = selectedMeasurements
-        .map(name => ({ name, value: numericValue(properties[name]) }))
-        .filter(item => item.value !== null);
+      const values = valuesFor(feature);
       const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
       const rows = values.length ? values.map(item => {
         const width = maxMagnitude === 0 ? 0 : Math.max(2, Math.abs(item.value) / maxMagnitude * 100);
-        return `<div class="bar-row" title="${escapeHtml(item.name)}: ${formatValue(item.value)}"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
+        return `<div class="bar-row"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%;background:${item.color}"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
       }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
-
-      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(station)} — ${escapeHtml(properties.year)}</h3><div>${escapeHtml(date)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Bars are scaled to the largest absolute selected value at this point; values retain their own units.</div></div>`;
+      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(station)} — ${escapeHtml(properties.year)}</h3><div>Collection Date: ${escapeHtml(date)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Bars at the point are scaled to the largest absolute selected value for that point; values retain their own units.</div></div>`;
     }
 
     function renderMap() {
@@ -105,10 +133,17 @@
       window.changeLayer = L.geoJSON(features.filter(feature =>
         Number(feature.properties && feature.properties.year) === currentYear
       ), {
-        pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
-          radius: 7, color: '#155eef', fillColor: '#155eef', fillOpacity: 0.8, weight: 1
+        pointToLayer: (feature, latlng) => L.marker(latlng, {
+          icon: L.divIcon({
+            className: 'point-chart-icon',
+            html: pointChartHtml(feature),
+            iconSize: [112, 90],
+            iconAnchor: [56, 90],
+            popupAnchor: [0, -88]
+          }),
+          riseOnHover: true
         }),
-        onEachFeature: (feature, layer) => layer.bindPopup(chartHtml(feature), { maxWidth: 420 })
+        onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature), { maxWidth: 420 })
       }).addTo(map);
     }
 
@@ -119,6 +154,9 @@
         return;
       }
 
+      names.forEach((name, index) => {
+        measurementColors[name] = chartColors[index % chartColors.length];
+      });
       selectedMeasurements = names.slice(0, 3);
       names.forEach((name, index) => {
         const id = `measurement-${index}`;
@@ -140,7 +178,11 @@
 
         const labelEl = document.createElement('label');
         labelEl.htmlFor = id;
-        labelEl.append(checkbox, document.createTextNode(` ${name}`));
+        const swatch = document.createElement('span');
+        swatch.className = 'measurement-key';
+        swatch.style.backgroundColor = measurementColors[name];
+        swatch.setAttribute('aria-hidden', 'true');
+        labelEl.append(swatch, checkbox, document.createTextNode(` ${name}`));
         measurementsEl.appendChild(labelEl);
       });
     }
