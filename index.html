@@ -75,6 +75,8 @@
       .catch(error => {
         document.body.insertAdjacentHTML('beforeend', `<p>${error.message}</p>`);
       });
+      const collectionDate = feature.properties["Collection Date"];
+      const year = new Date(collectionDate).getUTCFullYear();
   </script>
 </body>
 </html>
