@@ -58,6 +58,7 @@
         if (!response.ok) throw new Error(`Could not load GeoJSON: ${response.status}`);
         return response.json();
       })
+      
       .then(geojson => {
         features = geojson.features;
         const years = [...new Set(features.map(f => Number(f.properties.year)))]
@@ -65,7 +66,8 @@
           .sort((a, b) => a - b);
 
         if (!years.length) throw new Error('No numeric year properties found');
-
+        const collectionDate = feature.properties["Collection Date"];
+        const year = new Date(collectionDate).getUTCFullYear();
         slider.min = 0;
         slider.max = years.length - 1;
         slider.value = 0;
@@ -75,8 +77,7 @@
       .catch(error => {
         document.body.insertAdjacentHTML('beforeend', `<p>${error.message}</p>`);
       });
-      const collectionDate = feature.properties["Collection Date"];
-      const year = new Date(collectionDate).getUTCFullYear();
+      
   </script>
 </body>
 </html>
