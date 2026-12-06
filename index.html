@@ -66,8 +66,7 @@
           .sort((a, b) => a - b);
 
         if (!years.length) throw new Error('No numeric year properties found');
-        const collectionDate = feature.properties["Collection Date"];
-        const year = new Date(collectionDate).getUTCFullYear();
+      
         slider.min = 0;
         slider.max = years.length - 1;
         slider.value = 0;
