@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Water quality over time</title>
+  <title>Change over time</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
+    #map { height: 75vh; }
     body { font: 16px sans-serif; margin: 1rem; }
   </style>
 </head>
@@ -18,9 +19,9 @@
   <div id="map"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script>
     const map = L.map('map').setView([39.1, -76.5], 10);
+
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
@@ -50,88 +51,6 @@
           layer.bindPopup(`${name} (${feature.properties.year})`);
         }
       }).addTo(map);
-
-      renderReadings(visibleFeatures);
-    }
-
-    function renderReadings(rows) {
-      readingsTable.replaceChildren();
-      const columns = [
-        'Station ID',
-        'Collection Date',
-        ...Object.keys(features[0].properties).filter(key =>
-          !['Station ID', 'Collection Date', 'Latitude', 'Longitude', 'year'].includes(key)
-        )
-      ];
-      const thead = readingsTable.createTHead();
-      const headerRow = thead.insertRow();
-      columns.forEach(column => {
-        const cell = document.createElement('th');
-        cell.textContent = column;
-        headerRow.appendChild(cell);
-      });
-
-      const tbody = readingsTable.createTBody();
-      rows
-        .slice()
-        .sort((a, b) =>
-          a.properties['Station ID'].localeCompare(b.properties['Station ID']) ||
-          String(a.properties['Collection Date']).localeCompare(String(b.properties['Collection Date']))
-        )
-        .forEach(feature => {
-          const row = tbody.insertRow();
-          columns.forEach(column => {
-            const cell = row.insertCell();
-            const value = feature.properties[column];
-            cell.textContent = value == null ? '-' : value;
-          });
-        });
-    }
-
-    function renderViews() {
-      renderMap();
-      renderTrendChart();
-    }
-
-    function setupMeasurementChoices(names) {
-      measurementsEl.textContent = '';
-      if (!names.length) {
-        measurementsEl.textContent = 'No numeric measurement properties found.';
-        return;
-      }
-      names.forEach((name, index) => { measurementColors[name] = defaultColors[index % defaultColors.length]; });
-      selectedMeasurements = names.slice(0, 3);
-      names.forEach(name => {
-        const wrapper = document.createElement('label');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.value = name;
-        checkbox.checked = selectedMeasurements.includes(name);
-        checkbox.setAttribute('aria-label', `Show ${name}`);
-        const colorInput = document.createElement('input');
-        colorInput.type = 'color';
-        colorInput.className = 'measurement-color';
-        colorInput.value = measurementColors[name];
-        colorInput.title = `Choose chart color for ${name}`;
-        colorInput.setAttribute('aria-label', `Choose color for ${name}`);
-        colorInput.addEventListener('input', () => {
-          measurementColors[name] = colorInput.value;
-          renderViews();
-        });
-        checkbox.addEventListener('change', () => {
-          const checked = [...measurementsEl.querySelectorAll('input[type="checkbox"]:checked')];
-          if (checkbox.checked && checked.length > 4) {
-            checkbox.checked = false;
-            statusEl.textContent = 'Select no more than 4 measurements at once.';
-            return;
-          }
-          statusEl.textContent = '';
-          selectedMeasurements = checked.map(input => input.value);
-          renderViews();
-        });
-        wrapper.append(colorInput, checkbox, document.createTextNode(` ${name}`));
-        measurementsEl.appendChild(wrapper);
-      });
     }
 
     fetch('./e_bwb_project.geojson')
@@ -139,6 +58,7 @@
         if (!response.ok) throw new Error(`Could not load GeoJSON: ${response.status}`);
         return response.json();
       })
+      
       .then(geojson => {
         features = geojson.features;
         const years = [...new Set(features.map(f => Number(f.properties.year)))]
@@ -148,7 +68,7 @@
         if (!years.length) throw new Error('No numeric year properties found');
       
         slider.min = 0;
-        slider.max = months.length - 1;
+        slider.max = years.length - 1;
         slider.value = 0;
         slider.addEventListener('input', () => showYear(years[Number(slider.value)]));
         showYear(years[0]);
@@ -159,4 +79,4 @@
       
   </script>
 </body>
-</html>
+</html> 
