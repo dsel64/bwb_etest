@@ -3,300 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Water quality over time</title>
+  <title>Change over time</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
+    #map { height: 75vh; }
     body { font: 16px sans-serif; margin: 1rem; }
-    #map { height: 75vh; min-height: 420px; }
-    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1rem 0; }
-    #measurements { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
-    #measurements label { display: inline-flex; align-items: center; gap: .35rem; }
-    .measurement-color { width: 2rem; height: 1.5rem; padding: 1px; border: 1px solid #999; border-radius: 3px; cursor: pointer; }
-    .leaflet-div-icon.point-chart-icon { background: transparent; border: 0; }
-    .point-chart { position: relative; width: 112px; height: 90px; box-sizing: border-box; padding: 3px 5px 15px; background: rgba(255,255,255,.94); border: 1px solid #536273; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
-    .point-chart-bars { height: 68px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; border-bottom: 1px solid #6b7280; }
-    .point-chart-column { width: 20px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
-    .point-chart-value { position: absolute; bottom: calc(var(--bar-height) + 2px); font: 9px/1 sans-serif; color: #111827; white-space: nowrap; }
-    .point-chart-bar { width: 14px; min-height: 2px; border-radius: 2px 2px 0 0; }
-    .point-chart-empty { align-self: center; color: #555; font: 10px sans-serif; }
-    .point-chart-dot { position: absolute; left: 50%; bottom: -7px; width: 9px; height: 9px; transform: translateX(-50%); border: 2px solid white; border-radius: 50%; background: #1f2937; box-shadow: 0 0 2px #111; }
-    .chart-popup { min-width: 220px; }
-    .chart-title { margin: 0 0 .5rem; font-size: 1rem; }
-    .bar-chart { display: flex; flex-direction: column; gap: 5px; margin-top: .5rem; }
-    .bar-row { display: grid; grid-template-columns: minmax(100px, 1fr) 100px 48px; align-items: center; gap: 6px; font-size: 12px; }
-    .bar-track { height: 12px; background: #e5e7eb; border-radius: 2px; overflow: hidden; }
-    .bar-fill { height: 100%; }
-    .bar-value { text-align: right; white-space: nowrap; }
-    .chart-note { color: #555; font-size: 12px; margin-top: .5rem; }
-    #trend-section { margin-top: 1.5rem; }
-    #trend-chart-wrap { position: relative; height: 420px; width: 100%; }
-    @media (max-width: 600px) { #map { height: 68vh; } #trend-chart-wrap { height: 520px; } }
   </style>
 </head>
 <body>
-  <h1>Water quality over time</h1>
-  <div class="controls">
-    <label>Month: <strong id="month-label"></strong>
-      <input id="month-slider" type="range" min="0" max="0" value="0">
-    </label>
-    <fieldset>
-      <legend>Measurements to chart (select up to 4; choose a color for each)</legend>
-      <div id="measurements">Loading measurements…</div>
-    </fieldset>
-  </div>
-  <p id="status" role="status"></p>
+  <h1>Change over time</h1>
+  <label>
+    Year: <strong id="year-label"></strong>
+    <input id="year-slider" type="range" min="0" max="0" value="0">
+  </label>
   <div id="map"></div>
-  <section id="trend-section">
-    <h2>Selected measurements over time</h2>
-    <p>Each line shows the monthly average across stations; each measurement has its own vertical scale.</p>
-    <div id="trend-chart-wrap"><canvas id="trend-chart" role="img" aria-label="Selected water quality measurements averaged by month"></canvas></div>
-  </section>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script>
     const map = L.map('map').setView([39.1, -76.5], 10);
+
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
-    const slider = document.getElementById('month-slider');
-    const label = document.getElementById('month-label');
-    const measurementsEl = document.getElementById('measurements');
-    const statusEl = document.getElementById('status');
-    const defaultColors = ['#d73027', '#4575b4', '#1a9850', '#984ea3'];
-    let measurementColors = {};
+    const slider = document.getElementById('year-slider');
+    const label = document.getElementById('year-label');
     let features = [];
-    let months = [];
-    let selectedMeasurements = [];
-    let currentMonth = null;
-    let trendChart = null;
 
-    function numericValue(value) {
-      if (value === null || value === undefined || String(value).trim() === '') return null;
-      const number = Number(value);
-      return Number.isFinite(number) ? number : null;
-    }
+    function showYear(year) {
+      label.textContent = year;
 
-    // Return a sortable YYYY-MM key from the feature's Collection Date.
-    function monthFromCollectionDate(value) {
-      if (value === null || value === undefined || String(value).trim() === '') return null;
-      const text = String(value).trim();
-      const isoMatch = text.match(/^(\d{4})-(\d{1,2})/);
-      let year;
-      let month;
-      if (isoMatch) {
-        year = Number(isoMatch[1]);
-        month = Number(isoMatch[2]);
-      } else {
-        const date = new Date(text);
-        if (Number.isNaN(date.getTime())) return null;
-        year = date.getUTCFullYear();
-        month = date.getUTCMonth() + 1;
-      }
-      if (month < 1 || month > 12) return null;
-      return `${year}-${String(month).padStart(2, '0')}`;
-    }
-
-    function formatMonth(monthKey) {
-      const [year, month] = monthKey.split('-').map(Number);
-      return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, {
-        month: 'short', year: 'numeric', timeZone: 'UTC'
-      });
-    }
-
-    // Average each numeric measurement for each station within each calendar month.
-    // Records without a station ID are grouped by their coordinates instead.
-    function averageByStationAndMonth(records) {
-      const groups = new Map();
-      const excluded = new Set(['year', 'Station ID', 'Collection Date', 'Latitude', 'Longitude']);
-      records.forEach(feature => {
-        const properties = feature.properties || {};
-        const monthKey = monthFromCollectionDate(properties['Collection Date']);
-        if (!monthKey) return;
-
-        const geometry = feature.geometry || {};
-        const coordinates = geometry.type === 'Point' && Array.isArray(geometry.coordinates)
-          ? geometry.coordinates : [properties.Longitude, properties.Latitude];
-        const locationKey = coordinates.map(value => Number(value).toFixed(6)).join(',');
-        const pointKey = properties['Station ID'] ? `station:${properties['Station ID']}` : `location:${locationKey}`;
-        const key = `${monthKey}|${pointKey}`;
-        if (!groups.has(key)) {
-          groups.set(key, {
-            feature: { ...feature, properties: { ...properties, monthKey } },
-            sums: {}, counts: {}, dates: new Set(), recordCount: 0
-          });
-        }
-        const group = groups.get(key);
-        group.recordCount += 1;
-        group.dates.add(String(properties['Collection Date']));
-        Object.entries(properties).forEach(([name, value]) => {
-          if (excluded.has(name)) return;
-          const number = numericValue(value);
-          if (number === null) return;
-          group.sums[name] = (group.sums[name] || 0) + number;
-          group.counts[name] = (group.counts[name] || 0) + 1;
-        });
-      });
-
-      return [...groups.values()].map(group => {
-        const properties = { ...group.feature.properties };
-        Object.entries(group.sums).forEach(([name, sum]) => { properties[name] = sum / group.counts[name]; });
-        properties['Records averaged'] = group.recordCount;
-        properties['Collection Dates'] = [...group.dates].sort();
-        properties['Collection Date'] = properties['Collection Dates'].join(', ');
-        properties['Month'] = formatMonth(properties.monthKey);
-        group.feature.properties = properties;
-        return group.feature;
-      });
-    }
-
-    function availableMeasurements(data) {
-      const excluded = new Set(['year', 'monthKey', 'Month', 'Station ID', 'Collection Date', 'Collection Dates', 'Records averaged', 'Latitude', 'Longitude']);
-      const keys = new Set();
-      data.forEach(feature => Object.entries(feature.properties || {}).forEach(([key, value]) => {
-        if (!excluded.has(key) && numericValue(value) !== null) keys.add(key);
-      }));
-      return [...keys].sort((a, b) => a.localeCompare(b));
-    }
-
-    function escapeHtml(value) {
-      return String(value).replace(/[&<>"']/g, character => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[character]));
-    }
-
-    function formatValue(value) {
-      return Number(value).toLocaleString(undefined, { maximumSignificantDigits: 5 });
-    }
-
-    function valuesFor(feature) {
-      const properties = feature.properties || {};
-      return selectedMeasurements.map(name => ({
-        name, value: numericValue(properties[name]), color: measurementColors[name]
-      })).filter(item => item.value !== null);
-    }
-
-    function pointChartHtml(feature) {
-      const values = valuesFor(feature);
-      const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
-      const columns = values.map(item => {
-        const height = maxMagnitude === 0 ? 2 : Math.max(3, Math.abs(item.value) / maxMagnitude * 45);
-        const formatted = formatValue(item.value);
-        const shortValue = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
-        return `<div class="point-chart-column" title="${escapeHtml(item.name)}: ${escapeHtml(formatted)}"><span class="point-chart-value" style="--bar-height:${height}px">${escapeHtml(shortValue)}</span><span class="point-chart-bar" style="height:${height}px;background:${item.color}"></span></div>`;
-      }).join('');
-      return `<div class="point-chart" aria-label="Selected measurements bar chart"><div class="point-chart-bars">${columns || '<span class="point-chart-empty">No data</span>'}</div><span class="point-chart-dot"></span></div>`;
-    }
-
-    function popupHtml(feature) {
-      const properties = feature.properties || {};
-      const values = valuesFor(feature);
-      const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
-      const rows = values.length ? values.map(item => {
-        const width = maxMagnitude === 0 ? 0 : Math.max(2, Math.abs(item.value) / maxMagnitude * 100);
-        return `<div class="bar-row"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%;background:${item.color}"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
-      }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
-      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Values are monthly station averages; bars are scaled to the largest absolute selected value.</div></div>`;
-    }
-
-    function renderTrendChart() {
-      const datasets = selectedMeasurements.map((name, index) => {
-        const monthlyValues = months.map(monthKey => {
-          const stationValues = features.filter(feature => feature.properties.monthKey === monthKey)
-            .map(feature => numericValue(feature.properties[name])).filter(value => value !== null);
-          return stationValues.length ? stationValues.reduce((sum, value) => sum + value, 0) / stationValues.length : null;
-        });
-        return {
-          label: name, data: monthlyValues,
-          borderColor: measurementColors[name], backgroundColor: measurementColors[name],
-          pointBackgroundColor: measurementColors[name], pointRadius: 4, borderWidth: 2,
-          tension: 0.2, spanGaps: false, yAxisID: `axis-${index}`
-        };
-      });
-      const scales = { x: { title: { display: true, text: 'Collection month' }, grid: { color: '#e5e7eb' } } };
-      selectedMeasurements.forEach((name, index) => {
-        scales[`axis-${index}`] = {
-          type: 'linear', display: true, position: index % 2 === 0 ? 'left' : 'right',
-          title: { display: true, text: name, color: measurementColors[name] },
-          ticks: { color: measurementColors[name], maxTicksLimit: 6 },
-          grid: { drawOnChartArea: index === 0, color: '#e5e7eb' }
-        };
-      });
-      if (trendChart) trendChart.destroy();
-      trendChart = new Chart(document.getElementById('trend-chart'), {
-        type: 'line',
-        data: { labels: months.map(formatMonth), datasets },
-        options: {
-          responsive: true, maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
-          plugins: {
-            legend: { position: 'bottom' },
-            tooltip: { callbacks: { label: context => `${context.dataset.label}: ${context.parsed.y === null ? 'No data' : formatValue(context.parsed.y)}` } }
-          },
-          scales
-        }
-      });
-    }
-
-    function renderMap() {
-      if (currentMonth === null) return;
-      label.textContent = formatMonth(currentMonth);
       if (window.changeLayer) map.removeLayer(window.changeLayer);
-      window.changeLayer = L.geoJSON(features.filter(feature => feature.properties.monthKey === currentMonth), {
-        pointToLayer: (feature, latlng) => L.marker(latlng, {
-          icon: L.divIcon({ className: 'point-chart-icon', html: pointChartHtml(feature), iconSize: [112, 90], iconAnchor: [56, 90], popupAnchor: [0, -88] }),
-          riseOnHover: true
-        }),
-        onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature), { maxWidth: 420 })
+
+      window.changeLayer = L.geoJSON(features.filter(feature =>
+        Number(feature.properties.year) === year
+      ), {
+        style: {
+          color: '#155eef',
+          weight: 2,
+          fillOpacity: 0.4
+        },
+        pointToLayer: (_feature, latlng) =>
+          L.circleMarker(latlng, { radius: 6, color: '#155eef' }),
+        onEachFeature: (feature, layer) => {
+          const name = feature.properties.name || 'Feature';
+          layer.bindPopup(`${name} (${feature.properties.year})`);
+        }
       }).addTo(map);
-    }
-
-    function renderViews() {
-      renderMap();
-      renderTrendChart();
-    }
-
-    function setupMeasurementChoices(names) {
-      measurementsEl.textContent = '';
-      if (!names.length) {
-        measurementsEl.textContent = 'No numeric measurement properties found.';
-        return;
-      }
-      names.forEach((name, index) => { measurementColors[name] = defaultColors[index % defaultColors.length]; });
-      selectedMeasurements = names.slice(0, 3);
-      names.forEach(name => {
-        const wrapper = document.createElement('label');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.value = name;
-        checkbox.checked = selectedMeasurements.includes(name);
-        checkbox.setAttribute('aria-label', `Show ${name}`);
-        const colorInput = document.createElement('input');
-        colorInput.type = 'color';
-        colorInput.className = 'measurement-color';
-        colorInput.value = measurementColors[name];
-        colorInput.title = `Choose chart color for ${name}`;
-        colorInput.setAttribute('aria-label', `Choose color for ${name}`);
-        colorInput.addEventListener('input', () => {
-          measurementColors[name] = colorInput.value;
-          renderViews();
-        });
-        checkbox.addEventListener('change', () => {
-          const checked = [...measurementsEl.querySelectorAll('input[type="checkbox"]:checked')];
-          if (checkbox.checked && checked.length > 4) {
-            checkbox.checked = false;
-            statusEl.textContent = 'Select no more than 4 measurements at once.';
-            return;
-          }
-          statusEl.textContent = '';
-          selectedMeasurements = checked.map(input => input.value);
-          renderViews();
-        });
-        wrapper.append(colorInput, checkbox, document.createTextNode(` ${name}`));
-        measurementsEl.appendChild(wrapper);
-      });
     }
 
     fetch('./e_bwb_project.geojson')
@@ -304,23 +58,25 @@
         if (!response.ok) throw new Error(`Could not load GeoJSON: ${response.status}`);
         return response.json();
       })
+      
       .then(geojson => {
-        if (!Array.isArray(geojson.features)) throw new Error('The GeoJSON must contain a features array.');
-        features = averageByStationAndMonth(geojson.features.filter(feature => feature && feature.properties));
-        months = [...new Set(features.map(feature => feature.properties.monthKey))].sort();
-        if (!months.length) throw new Error('No valid dates found in the "Collection Date" property.');
-        setupMeasurementChoices(availableMeasurements(features));
+        features = geojson.features;
+        const years = [...new Set(features.map(f => Number(f.properties.year)))]
+          .filter(Number.isFinite)
+          .sort((a, b) => a - b);
+
+        if (!years.length) throw new Error('No numeric year properties found');
+      
         slider.min = 0;
-        slider.max = months.length - 1;
+        slider.max = years.length - 1;
         slider.value = 0;
-        currentMonth = months[0];
-        slider.addEventListener('input', () => {
-          currentMonth = months[Number(slider.value)];
-          renderMap();
-        });
-        renderViews();
+        slider.addEventListener('input', () => showYear(years[Number(slider.value)]));
+        showYear(years[0]);
       })
-      .catch(error => { statusEl.textContent = error.message; });
+      .catch(error => {
+        document.body.insertAdjacentHTML('beforeend', `<p>${error.message}</p>`);
+      });
+      
   </script>
 </body>
 </html>
