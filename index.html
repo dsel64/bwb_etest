@@ -3,24 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Water quality over time</title>
+  <title>Change over time</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <style>
+    #map { height: 75vh; }
     body { font: 16px sans-serif; margin: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
+    .controls label { display: grid; gap: 0.35rem; }
+    #station-select { min-width: 13rem; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; white-space: nowrap; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 0.4rem; text-align: left; }
+    th { background: #f3f4f6; }
   </style>
 </head>
 <body>
   <h1>Change over time</h1>
-  <label>
-    Year: <strong id="year-label"></strong>
-    <input id="year-slider" type="range" min="0" max="0" value="0">
-  </label>
+  <div class="controls">
+    <label>
+      Stations (Ctrl/Cmd-click to select multiple)
+      <select id="station-select" multiple size="6"></select>
+    </label>
+    <label>
+      Year: <strong id="year-label"></strong>
+      <input id="year-slider" type="range" min="0" max="0" value="0">
+    </label>
+  </div>
   <div id="map"></div>
+  <h2>Readings for selected stations and year</h2>
+  <div class="table-wrap">
+    <table id="readings-table"></table>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script>
     const map = L.map('map').setView([39.1, -76.5], 10);
+
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
@@ -28,26 +46,40 @@
 
     const slider = document.getElementById('year-slider');
     const label = document.getElementById('year-label');
+    const stationSelect = document.getElementById('station-select');
+    const readingsTable = document.getElementById('readings-table');
     let features = [];
+    let activeYear;
+    let stationColors = new Map();
 
     function showYear(year) {
+      activeYear = year;
       label.textContent = year;
+      const selectedStationIds = new Set(
+        [...stationSelect.selectedOptions].map(option => option.value)
+      );
+      const yearFeatures = features.filter(feature =>
+        Number(feature.properties.year) === year
+      );
+      const visibleFeatures = yearFeatures.filter(feature =>
+        selectedStationIds.has(feature.properties['Station ID'])
+      );
 
       if (window.changeLayer) map.removeLayer(window.changeLayer);
 
-      window.changeLayer = L.geoJSON(features.filter(feature =>
-        Number(feature.properties.year) === year
-      ), {
-        style: {
-          color: '#155eef',
-          weight: 2,
-          fillOpacity: 0.4
+      window.changeLayer = L.geoJSON(visibleFeatures, {
+        pointToLayer: (feature, latlng) => {
+          const color = stationColors.get(feature.properties['Station ID']);
+          return L.circleMarker(latlng, {
+            radius: 6,
+            color,
+            fillColor: color,
+            fillOpacity: 0.6
+          });
         },
-        pointToLayer: (_feature, latlng) =>
-          L.circleMarker(latlng, { radius: 6, color: '#155eef' }),
         onEachFeature: (feature, layer) => {
-          const name = feature.properties.name || 'Feature';
-          layer.bindPopup(`${name} (${feature.properties.year})`);
+          const properties = feature.properties;
+          layer.bindPopup(`${properties['Station ID']} — ${properties['Collection Date']}`);
         }
       }).addTo(map);
 
@@ -88,52 +120,6 @@
         });
     }
 
-    function renderViews() {
-      renderMap();
-      renderTrendChart();
-    }
-
-    function setupMeasurementChoices(names) {
-      measurementsEl.textContent = '';
-      if (!names.length) {
-        measurementsEl.textContent = 'No numeric measurement properties found.';
-        return;
-      }
-      names.forEach((name, index) => { measurementColors[name] = defaultColors[index % defaultColors.length]; });
-      selectedMeasurements = names.slice(0, 3);
-      names.forEach(name => {
-        const wrapper = document.createElement('label');
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.value = name;
-        checkbox.checked = selectedMeasurements.includes(name);
-        checkbox.setAttribute('aria-label', `Show ${name}`);
-        const colorInput = document.createElement('input');
-        colorInput.type = 'color';
-        colorInput.className = 'measurement-color';
-        colorInput.value = measurementColors[name];
-        colorInput.title = `Choose chart color for ${name}`;
-        colorInput.setAttribute('aria-label', `Choose color for ${name}`);
-        colorInput.addEventListener('input', () => {
-          measurementColors[name] = colorInput.value;
-          renderViews();
-        });
-        checkbox.addEventListener('change', () => {
-          const checked = [...measurementsEl.querySelectorAll('input[type="checkbox"]:checked')];
-          if (checkbox.checked && checked.length > 4) {
-            checkbox.checked = false;
-            statusEl.textContent = 'Select no more than 4 measurements at once.';
-            return;
-          }
-          statusEl.textContent = '';
-          selectedMeasurements = checked.map(input => input.value);
-          renderViews();
-        });
-        wrapper.append(colorInput, checkbox, document.createTextNode(` ${name}`));
-        measurementsEl.appendChild(wrapper);
-      });
-    }
-
     fetch('./e_bwb_project.geojson')
       .then(response => {
         if (!response.ok) throw new Error(`Could not load GeoJSON: ${response.status}`);
@@ -141,6 +127,18 @@
       })
       .then(geojson => {
         features = geojson.features;
+        const stationIds = [...new Set(features.map(feature =>
+          feature.properties['Station ID']
+        ))].sort();
+        stationIds.forEach((stationId, index) => {
+          const option = document.createElement('option');
+          option.value = stationId;
+          option.textContent = stationId;
+          option.selected = true;
+          stationSelect.appendChild(option);
+          stationColors.set(stationId, `hsl(${Math.round(index * 360 / stationIds.length)}, 70%, 40%)`);
+        });
+
         const years = [...new Set(features.map(f => Number(f.properties.year)))]
           .filter(Number.isFinite)
           .sort((a, b) => a - b);
@@ -148,15 +146,15 @@
         if (!years.length) throw new Error('No numeric year properties found');
       
         slider.min = 0;
-        slider.max = months.length - 1;
+        slider.max = years.length - 1;
         slider.value = 0;
         slider.addEventListener('input', () => showYear(years[Number(slider.value)]));
+        stationSelect.addEventListener('change', () => showYear(activeYear));
         showYear(years[0]);
       })
       .catch(error => {
         document.body.insertAdjacentHTML('beforeend', `<p>${error.message}</p>`);
       });
-      
   </script>
 </body>
 </html>
