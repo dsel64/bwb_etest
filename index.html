@@ -8,15 +8,32 @@
   <style>
     #map { height: 75vh; }
     body { font: 16px sans-serif; margin: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
+    .controls label { display: grid; gap: 0.35rem; }
+    #station-select { min-width: 13rem; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; white-space: nowrap; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 0.4rem; text-align: left; }
+    th { background: #f3f4f6; }
   </style>
 </head>
 <body>
   <h1>Change over time</h1>
-  <label>
-    Year: <strong id="year-label"></strong>
-    <input id="year-slider" type="range" min="0" max="0" value="0">
-  </label>
+  <div class="controls">
+    <label>
+      Stations (Ctrl/Cmd-click to select multiple)
+      <select id="station-select" multiple size="6"></select>
+    </label>
+    <label>
+      Year: <strong id="year-label"></strong>
+      <input id="year-slider" type="range" min="0" max="0" value="0">
+    </label>
+  </div>
   <div id="map"></div>
+  <h2>Readings for selected stations and year</h2>
+  <div class="table-wrap">
+    <table id="readings-table"></table>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
@@ -29,28 +46,78 @@
 
     const slider = document.getElementById('year-slider');
     const label = document.getElementById('year-label');
+    const stationSelect = document.getElementById('station-select');
+    const readingsTable = document.getElementById('readings-table');
     let features = [];
+    let activeYear;
+    let stationColors = new Map();
 
     function showYear(year) {
+      activeYear = year;
       label.textContent = year;
+      const selectedStationIds = new Set(
+        [...stationSelect.selectedOptions].map(option => option.value)
+      );
+      const yearFeatures = features.filter(feature =>
+        Number(feature.properties.year) === year
+      );
+      const visibleFeatures = yearFeatures.filter(feature =>
+        selectedStationIds.has(feature.properties['Station ID'])
+      );
 
       if (window.changeLayer) map.removeLayer(window.changeLayer);
 
-      window.changeLayer = L.geoJSON(features.filter(feature =>
-        Number(feature.properties.year) === year
-      ), {
-        style: {
-          color: '#155eef',
-          weight: 2,
-          fillOpacity: 0.4
+      window.changeLayer = L.geoJSON(visibleFeatures, {
+        pointToLayer: (feature, latlng) => {
+          const color = stationColors.get(feature.properties['Station ID']);
+          return L.circleMarker(latlng, {
+            radius: 6,
+            color,
+            fillColor: color,
+            fillOpacity: 0.6
+          });
         },
-        pointToLayer: (_feature, latlng) =>
-          L.circleMarker(latlng, { radius: 6, color: '#155eef' }),
         onEachFeature: (feature, layer) => {
-          const name = feature.properties.name || 'Feature';
-          layer.bindPopup(`${name} (${feature.properties.year})`);
+          const properties = feature.properties;
+          layer.bindPopup(`${properties['Station ID']} — ${properties['Collection Date']}`);
         }
       }).addTo(map);
+
+      renderReadings(visibleFeatures);
+    }
+
+    function renderReadings(rows) {
+      readingsTable.replaceChildren();
+      const columns = [
+        'Station ID',
+        'Collection Date',
+        ...Object.keys(features[0].properties).filter(key =>
+          !['Station ID', 'Collection Date', 'Latitude', 'Longitude', 'year'].includes(key)
+        )
+      ];
+      const thead = readingsTable.createTHead();
+      const headerRow = thead.insertRow();
+      columns.forEach(column => {
+        const cell = document.createElement('th');
+        cell.textContent = column;
+        headerRow.appendChild(cell);
+      });
+
+      const tbody = readingsTable.createTBody();
+      rows
+        .slice()
+        .sort((a, b) =>
+          a.properties['Station ID'].localeCompare(b.properties['Station ID']) ||
+          String(a.properties['Collection Date']).localeCompare(String(b.properties['Collection Date']))
+        )
+        .forEach(feature => {
+          const row = tbody.insertRow();
+          columns.forEach(column => {
+            const cell = row.insertCell();
+            const value = feature.properties[column];
+            cell.textContent = value == null ? '-' : value;
+          });
+        });
     }
 
     fetch('./e_bwb_project.geojson')
@@ -58,9 +125,20 @@
         if (!response.ok) throw new Error(`Could not load GeoJSON: ${response.status}`);
         return response.json();
       })
-      
       .then(geojson => {
         features = geojson.features;
+        const stationIds = [...new Set(features.map(feature =>
+          feature.properties['Station ID']
+        ))].sort();
+        stationIds.forEach((stationId, index) => {
+          const option = document.createElement('option');
+          option.value = stationId;
+          option.textContent = stationId;
+          option.selected = true;
+          stationSelect.appendChild(option);
+          stationColors.set(stationId, `hsl(${Math.round(index * 360 / stationIds.length)}, 70%, 40%)`);
+        });
+
         const years = [...new Set(features.map(f => Number(f.properties.year)))]
           .filter(Number.isFinite)
           .sort((a, b) => a - b);
@@ -71,12 +149,12 @@
         slider.max = years.length - 1;
         slider.value = 0;
         slider.addEventListener('input', () => showYear(years[Number(slider.value)]));
+        stationSelect.addEventListener('change', () => showYear(activeYear));
         showYear(years[0]);
       })
       .catch(error => {
         document.body.insertAdjacentHTML('beforeend', `<p>${error.message}</p>`);
       });
-      
   </script>
 </body>
 </html>
