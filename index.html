@@ -191,16 +191,17 @@
       })).filter(item => item.value !== null);
     }
 
-    function sharedBarChartBounds() {
-      const values = features.flatMap(feature =>
-        valuesFor(feature).map(item => item.value)
-      );
+    function barChartBounds(name) {
+      const monthFeatures = features.filter(feature => feature.properties.monthKey === currentMonth);
+      const values = monthFeatures
+        .map(feature => numericValue(feature.properties[name]))
+        .filter(value => value !== null);
       if (!values.length) return { min: 0, max: 0 };
       return { min: Math.min(...values), max: Math.max(...values) };
     }
 
-    function barChartRatio(value) {
-      const { min, max } = sharedBarChartBounds();
+    function barChartRatio(name, value) {
+      const { min, max } = barChartBounds(name);
       if (max === min) return value === min ? 1 : 0;
 
       if (barScaleMode === 'linear') {
@@ -214,17 +215,22 @@
     }
 
     function updateBarScaleLabel() {
-      const { min, max } = sharedBarChartBounds();
       const modeLabel = barScaleMode === 'logarithmic' ? 'logarithmic' : 'standard';
-      barScaleEl.innerHTML = selectedMeasurements.length
-        ? `<strong>${escapeHtml(modeLabel[0].toUpperCase() + modeLabel.slice(1))} shared scale:</strong> ${escapeHtml(formatValue(min))} to ${escapeHtml(formatValue(max))}`
-        : '<strong>Shared scale:</strong> no measurements selected';
+      if (!selectedMeasurements.length) {
+        barScaleEl.textContent = 'No measurements selected';
+        return;
+      }
+      const scaleText = selectedMeasurements.map(name => {
+        const { min, max } = barChartBounds(name);
+        return `<span><strong>${escapeHtml(name)}:</strong> ${escapeHtml(formatValue(min))} to ${escapeHtml(formatValue(max))}</span>`;
+      }).join(' · ');
+      barScaleEl.innerHTML = `<strong>${escapeHtml(modeLabel[0].toUpperCase() + modeLabel.slice(1))} scale for ${escapeHtml(formatMonth(currentMonth))}:</strong> ${scaleText}`;
     }
 
     function pointChartHtml(feature) {
       const values = valuesFor(feature);
       const columns = values.map(item => {
-        const ratio = barChartRatio(item.value);
+        const ratio = barChartRatio(item.name, item.value);
         const height = ratio === 0 ? 2 : Math.max(3, ratio * 45);
         const formatted = formatValue(item.value);
         const shortValue = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
@@ -237,13 +243,16 @@
       const properties = feature.properties || {};
       const values = valuesFor(feature);
       const rows = values.length ? values.map(item => {
-        const ratio = barChartRatio(item.value);
+        const ratio = barChartRatio(item.name, item.value);
         const width = ratio === 0 ? 0 : Math.max(2, ratio * 100);
         return `<div class="bar-row"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%;background:${item.color}"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
       }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
-      const { min, max } = sharedBarChartBounds();
       const scaleName = barScaleMode === 'logarithmic' ? 'logarithmic' : 'standard';
-      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">${scaleName[0].toUpperCase() + scaleName.slice(1)} shared scale: ${formatValue(min)} to ${formatValue(max)}. Values are monthly station averages.</div></div>`;
+      const scaleText = selectedMeasurements.map(name => {
+        const { min, max } = barChartBounds(name);
+        return `${name}: ${formatValue(min)} to ${formatValue(max)}`;
+      }).join('; ');
+      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">${scaleName[0].toUpperCase() + scaleName.slice(1)} independent scales for ${escapeHtml(formatMonth(currentMonth))}: ${escapeHtml(scaleText)}. Values are monthly station averages.</div></div>`;
     }
 
     function renderTrendChart() {
@@ -362,7 +371,7 @@
         currentMonth = months[0];
         slider.addEventListener('input', () => {
           currentMonth = months[Number(slider.value)];
-          renderMap();
+          renderViews();
         });
         barScaleModeEl.addEventListener('change', () => {
           barScaleMode = barScaleModeEl.value;
