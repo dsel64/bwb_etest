@@ -16,6 +16,8 @@
     #measurements label { display: inline-flex; align-items: center; gap: .35rem; }
     .measurement-color { width: 2rem; height: 1.5rem; padding: 1px; border: 1px solid #999; border-radius: 3px; cursor: pointer; }
     .leaflet-div-icon.point-chart-icon { background: transparent; border: 0; }
+    .leaflet-marker-icon.point-chart-icon { cursor: grab; }
+    .leaflet-marker-icon.point-chart-icon:active { cursor: grabbing; }
     .point-chart { position: relative; width: 112px; height: 90px; box-sizing: border-box; padding: 3px 5px 15px; background: rgba(255,255,255,.94); border: 1px solid #536273; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
     .point-chart-bars { height: 68px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; border-bottom: 1px solid #6b7280; }
     .point-chart-column { width: 20px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
@@ -317,6 +319,8 @@
         return {
           feature,
           latlng,
+          stationLatLng: latlng,
+          chartLatLng: latlng,
           point,
           offsetX: 0,
           offsetY: 0,
