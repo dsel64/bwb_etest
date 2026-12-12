@@ -374,6 +374,16 @@
       window.changeLayer = L.layerGroup().addTo(map);
       chartItems.forEach(item => {
         const moved = item.offsetX !== 0 || item.offsetY !== 0;
+        L.circleMarker(item.latlng, {
+          radius: 6,
+          fillColor: '#ffffff',
+          fillOpacity: 1,
+          color: '#000000',
+          weight: 2,
+          interactive: true
+        }).bindPopup(popupHtml(item.feature), { maxWidth: 420 })
+          .addTo(window.changeLayer);
+
         const marker = L.marker(item.latlng, {
           icon: L.divIcon({
             className: 'point-chart-icon',
