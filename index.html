@@ -368,10 +368,37 @@
         if (component.length < 2) return;
 
         component.sort((a, b) => chartItems[a].point.x - chartItems[b].point.x);
-        const spacing = chartWidth + chartGap;
-        const startOffset = -((component.length - 1) * spacing) / 2;
+        const mapSize = map.getSize();
+        const spacingX = chartWidth + chartGap;
+        const spacingY = chartHeight + chartGap;
+        const mapMargin = 6;
+        const columns = Math.max(1, Math.min(
+          component.length,
+          Math.floor((mapSize.x - mapMargin * 2 + chartGap) / spacingX)
+        ));
+        const rows = Math.ceil(component.length / columns);
+        const gridWidth = columns * chartWidth + (columns - 1) * chartGap;
+        const gridHeight = rows * chartHeight + (rows - 1) * chartGap;
+        const averageStationX = component.reduce((sum, itemIndex) =>
+          sum + chartItems[itemIndex].point.x, 0) / component.length;
+        const averageStationY = component.reduce((sum, itemIndex) =>
+          sum + chartItems[itemIndex].point.y, 0) / component.length;
+        const left = Math.max(mapMargin, Math.min(
+          mapSize.x - mapMargin - gridWidth,
+          averageStationX - gridWidth / 2
+        ));
+        const top = Math.max(mapMargin, Math.min(
+          mapSize.y - mapMargin - gridHeight,
+          averageStationY - gridHeight / 2
+        ));
+
         component.forEach((itemIndex, position) => {
-          chartItems[itemIndex].offsetX = startOffset + position * spacing;
+          const column = position % columns;
+          const row = Math.floor(position / columns);
+          const chartCenterX = left + column * spacingX + chartWidth / 2;
+          const chartBottomY = top + row * spacingY + chartHeight;
+          chartItems[itemIndex].offsetX = chartCenterX - chartItems[itemIndex].point.x;
+          chartItems[itemIndex].offsetY = chartBottomY - chartItems[itemIndex].point.y;
         });
       });
 
@@ -404,13 +431,17 @@
       };
       const positionIsClear = (item, itemIndex) => {
         const rect = chartRect(item);
+        const mapSize = map.getSize();
+        if (rect.left < 6 || rect.top < 6 ||
+            rect.right > mapSize.x - 6 || rect.bottom > mapSize.y - 6) {
+          return false;
+        }
         for (let otherIndex = 0; otherIndex < chartItems.length; otherIndex++) {
           if (otherIndex !== itemIndex && rectsOverlap(rect, chartRect(chartItems[otherIndex]))) {
             return false;
           }
         }
         for (let stationIndex = 0; stationIndex < chartItems.length; stationIndex++) {
-          if (stationIndex === itemIndex) continue;
           const stationPoint = map.latLngToContainerPoint(chartItems[stationIndex].stationLatLng);
           if (rectCircleOverlaps(rect, stationPoint)) return false;
         }
@@ -422,13 +453,10 @@
       const moveToClearPosition = (item, itemIndex, preferredPoint) => {
         if (positionIsClear(item, itemIndex)) return;
         const candidates = [preferredPoint];
-        const stationPoint = map.latLngToContainerPoint(item.stationLatLng);
-        for (let row = -6; row <= 6; row++) {
-          for (let column = -8; column <= 8; column++) {
-            candidates.push(L.point(
-              stationPoint.x + column * (chartWidth + chartGap),
-              stationPoint.y + row * (chartHeight + chartGap)
-            ));
+        const mapSize = map.getSize();
+        for (let top = 6; top + chartHeight <= mapSize.y - 6; top += chartHeight + chartGap) {
+          for (let left = 6; left + chartWidth <= mapSize.x - 6; left += chartWidth + chartGap) {
+            candidates.push(L.point(left + chartWidth / 2, top + chartHeight));
           }
         }
         candidates.sort((a, b) => {
