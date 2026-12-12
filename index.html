@@ -178,9 +178,15 @@
       })).filter(item => item.value !== null);
     }
 
+    function sharedBarChartMaxMagnitude() {
+      return Math.max(0, ...features.flatMap(feature =>
+        valuesFor(feature).map(item => Math.abs(item.value))
+      ));
+    }
+
     function pointChartHtml(feature) {
       const values = valuesFor(feature);
-      const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
+      const maxMagnitude = sharedBarChartMaxMagnitude();
       const columns = values.map(item => {
         const height = maxMagnitude === 0 ? 2 : Math.max(3, Math.abs(item.value) / maxMagnitude * 45);
         const formatted = formatValue(item.value);
@@ -193,12 +199,12 @@
     function popupHtml(feature) {
       const properties = feature.properties || {};
       const values = valuesFor(feature);
-      const maxMagnitude = Math.max(0, ...values.map(item => Math.abs(item.value)));
+      const maxMagnitude = sharedBarChartMaxMagnitude();
       const rows = values.length ? values.map(item => {
         const width = maxMagnitude === 0 ? 0 : Math.max(2, Math.abs(item.value) / maxMagnitude * 100);
         return `<div class="bar-row"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%;background:${item.color}"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
       }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
-      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Values are monthly station averages; bars are scaled to the largest absolute selected value.</div></div>`;
+      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Values are monthly station averages; all bars share the same scale.</div></div>`;
     }
 
     function renderTrendChart() {
