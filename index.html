@@ -310,6 +310,7 @@
       const chartHeight = 90;
       const chartGap = 8;
       const monthlyFeatures = features.filter(feature => feature.properties.monthKey === currentMonth);
+      const mapSize = map.getSize();
       const chartItems = monthlyFeatures.map(feature => {
         const coordinates = feature.geometry && feature.geometry.type === 'Point'
           ? feature.geometry.coordinates
@@ -331,7 +332,12 @@
             bottom: point.y
           }
         };
-      });
+      }).filter(item =>
+        item.point.x >= 0 &&
+        item.point.x <= mapSize.x &&
+        item.point.y >= 0 &&
+        item.point.y <= mapSize.y
+      );
 
       const rectanglesOverlap = (a, b) => (
         a.left < b.right + chartGap &&
