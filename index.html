@@ -375,10 +375,84 @@
         });
       });
 
-      window.changeLayer = L.layerGroup().addTo(map);
       chartItems.forEach(item => {
-        const moved = item.offsetX !== 0 || item.offsetY !== 0;
-        L.circleMarker(item.latlng, {
+        const chartPoint = L.point(item.point.x + item.offsetX, item.point.y + item.offsetY);
+        item.chartLatLng = map.containerPointToLatLng(chartPoint);
+      });
+
+      const chartRect = item => {
+        const point = map.latLngToContainerPoint(item.chartLatLng);
+        return {
+          left: point.x - chartWidth / 2,
+          top: point.y - chartHeight,
+          right: point.x + chartWidth / 2,
+          bottom: point.y
+        };
+      };
+      const rectsOverlap = (a, b) => (
+        a.left < b.right + chartGap &&
+        a.right > b.left - chartGap &&
+        a.top < b.bottom + chartGap &&
+        a.bottom > b.top - chartGap
+      );
+      const rectCircleOverlaps = (rect, stationPoint) => {
+        const nearestX = Math.max(rect.left, Math.min(stationPoint.x, rect.right));
+        const nearestY = Math.max(rect.top, Math.min(stationPoint.y, rect.bottom));
+        const distanceX = stationPoint.x - nearestX;
+        const distanceY = stationPoint.y - nearestY;
+        return distanceX * distanceX + distanceY * distanceY < 9 * 9;
+      };
+      const positionIsClear = (item, itemIndex) => {
+        const rect = chartRect(item);
+        for (let otherIndex = 0; otherIndex < chartItems.length; otherIndex++) {
+          if (otherIndex !== itemIndex && rectsOverlap(rect, chartRect(chartItems[otherIndex]))) {
+            return false;
+          }
+        }
+        for (let stationIndex = 0; stationIndex < chartItems.length; stationIndex++) {
+          if (stationIndex === itemIndex) continue;
+          const stationPoint = map.latLngToContainerPoint(chartItems[stationIndex].stationLatLng);
+          if (rectCircleOverlaps(rect, stationPoint)) return false;
+        }
+        return true;
+      };
+      const setChartContainerPoint = (item, point) => {
+        item.chartLatLng = map.containerPointToLatLng(point);
+      };
+      const moveToClearPosition = (item, itemIndex, preferredPoint) => {
+        if (positionIsClear(item, itemIndex)) return;
+        const candidates = [preferredPoint];
+        const stationPoint = map.latLngToContainerPoint(item.stationLatLng);
+        for (let row = -6; row <= 6; row++) {
+          for (let column = -8; column <= 8; column++) {
+            candidates.push(L.point(
+              stationPoint.x + column * (chartWidth + chartGap),
+              stationPoint.y + row * (chartHeight + chartGap)
+            ));
+          }
+        }
+        candidates.sort((a, b) => {
+          const aDistance = (a.x - preferredPoint.x) ** 2 + (a.y - preferredPoint.y) ** 2;
+          const bDistance = (b.x - preferredPoint.x) ** 2 + (b.y - preferredPoint.y) ** 2;
+          return aDistance - bDistance;
+        });
+        for (const candidate of candidates) {
+          setChartContainerPoint(item, candidate);
+          if (positionIsClear(item, itemIndex)) return;
+        }
+      };
+
+      for (let itemIndex = 0; itemIndex < chartItems.length; itemIndex++) {
+        const item = chartItems[itemIndex];
+        const preferredPoint = map.latLngToContainerPoint(item.chartLatLng);
+        moveToClearPosition(item, itemIndex, preferredPoint);
+      }
+
+      window.changeLayer = L.layerGroup().addTo(map);
+      const markerByIndex = new Map();
+      const lineByIndex = new Map();
+      chartItems.forEach((item, itemIndex) => {
+        L.circleMarker(item.stationLatLng, {
           radius: 6,
           fillColor: '#ffffff',
           fillOpacity: 1,
@@ -388,30 +462,43 @@
         }).bindPopup(popupHtml(item.feature), { maxWidth: 420 })
           .addTo(window.changeLayer);
 
-        const marker = L.marker(item.latlng, {
+        const marker = L.marker(item.chartLatLng, {
+          draggable: true,
           icon: L.divIcon({
             className: 'point-chart-icon',
             html: pointChartHtml(item.feature),
             iconSize: [chartWidth, chartHeight],
-            iconAnchor: [chartWidth / 2 - item.offsetX, chartHeight - item.offsetY],
-            popupAnchor: [item.offsetX, -(chartHeight - item.offsetY - 2)]
+            iconAnchor: [chartWidth / 2, chartHeight],
+            popupAnchor: [0, -chartHeight]
           }),
           riseOnHover: true
         }).bindPopup(popupHtml(item.feature), { maxWidth: 420 });
         marker.addTo(window.changeLayer);
+        markerByIndex.set(itemIndex, marker);
 
-        if (moved) {
-          const chartDotPoint = L.point(
-            item.point.x + item.offsetX,
-            item.point.y + item.offsetY - 7
-          );
-          L.polyline([item.latlng, map.containerPointToLatLng(chartDotPoint)], {
-            color: '#536273',
-            weight: 1.5,
-            opacity: 0.9,
-            interactive: false
-          }).addTo(window.changeLayer);
-        }
+        const line = L.polyline([item.stationLatLng, item.chartLatLng], {
+          color: '#536273',
+          weight: 1.5,
+          opacity: 0.9,
+          interactive: false
+        }).addTo(window.changeLayer);
+        lineByIndex.set(itemIndex, line);
+
+        marker.on('dragend', event => {
+          item.chartLatLng = event.target.getLatLng();
+          const preferredPoint = map.latLngToContainerPoint(item.chartLatLng);
+          moveToClearPosition(item, itemIndex, preferredPoint);
+          marker.setLatLng(item.chartLatLng);
+          line.setLatLngs([item.stationLatLng, item.chartLatLng]);
+
+          chartItems.forEach((otherItem, otherIndex) => {
+            if (otherIndex === itemIndex) return;
+            const otherPreferredPoint = map.latLngToContainerPoint(otherItem.chartLatLng);
+            moveToClearPosition(otherItem, otherIndex, otherPreferredPoint);
+            markerByIndex.get(otherIndex).setLatLng(otherItem.chartLatLng);
+            lineByIndex.get(otherIndex).setLatLngs([otherItem.stationLatLng, otherItem.chartLatLng]);
+          });
+        });
       });
     }
 
