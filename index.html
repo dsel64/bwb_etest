@@ -70,6 +70,12 @@
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
+    let chartOverlapRenderTimer = null;
+    map.on('zoomend moveend', () => {
+      if (currentMonth === null) return;
+      clearTimeout(chartOverlapRenderTimer);
+      chartOverlapRenderTimer = setTimeout(renderMap, 50);
+    });
 
     const slider = document.getElementById('month-slider');
     const label = document.getElementById('month-label');
@@ -298,13 +304,101 @@
       if (currentMonth === null) return;
       label.textContent = formatMonth(currentMonth);
       if (window.changeLayer) map.removeLayer(window.changeLayer);
-      window.changeLayer = L.geoJSON(features.filter(feature => feature.properties.monthKey === currentMonth), {
-        pointToLayer: (feature, latlng) => L.marker(latlng, {
-          icon: L.divIcon({ className: 'point-chart-icon', html: pointChartHtml(feature), iconSize: [112, 90], iconAnchor: [56, 90], popupAnchor: [0, -88] }),
+      const chartWidth = 112;
+      const chartHeight = 90;
+      const chartGap = 8;
+      const monthlyFeatures = features.filter(feature => feature.properties.monthKey === currentMonth);
+      const chartItems = monthlyFeatures.map(feature => {
+        const coordinates = feature.geometry && feature.geometry.type === 'Point'
+          ? feature.geometry.coordinates
+          : [numericValue(feature.properties.Longitude), numericValue(feature.properties.Latitude)];
+        const latlng = L.latLng(coordinates[1], coordinates[0]);
+        const point = map.latLngToContainerPoint(latlng);
+        return {
+          feature,
+          latlng,
+          point,
+          offsetX: 0,
+          offsetY: 0,
+          rect: {
+            left: point.x - chartWidth / 2,
+            top: point.y - chartHeight,
+            right: point.x + chartWidth / 2,
+            bottom: point.y
+          }
+        };
+      });
+
+      const rectanglesOverlap = (a, b) => (
+        a.left < b.right + chartGap &&
+        a.right > b.left - chartGap &&
+        a.top < b.bottom + chartGap &&
+        a.bottom > b.top - chartGap
+      );
+      const adjacency = chartItems.map(() => []);
+      chartItems.forEach((item, index) => {
+        for (let otherIndex = index + 1; otherIndex < chartItems.length; otherIndex++) {
+          if (rectanglesOverlap(item.rect, chartItems[otherIndex].rect)) {
+            adjacency[index].push(otherIndex);
+            adjacency[otherIndex].push(index);
+          }
+        }
+      });
+
+      const visited = new Set();
+      chartItems.forEach((item, index) => {
+        if (visited.has(index)) return;
+        const component = [];
+        const stack = [index];
+        visited.add(index);
+        while (stack.length) {
+          const current = stack.pop();
+          component.push(current);
+          adjacency[current].forEach(otherIndex => {
+            if (!visited.has(otherIndex)) {
+              visited.add(otherIndex);
+              stack.push(otherIndex);
+            }
+          });
+        }
+        if (component.length < 2) return;
+
+        component.sort((a, b) => chartItems[a].point.x - chartItems[b].point.x);
+        const spacing = chartWidth + chartGap;
+        const startOffset = -((component.length - 1) * spacing) / 2;
+        component.forEach((itemIndex, position) => {
+          chartItems[itemIndex].offsetX = startOffset + position * spacing;
+        });
+      });
+
+      window.changeLayer = L.layerGroup().addTo(map);
+      chartItems.forEach(item => {
+        const moved = item.offsetX !== 0 || item.offsetY !== 0;
+        const marker = L.marker(item.latlng, {
+          icon: L.divIcon({
+            className: 'point-chart-icon',
+            html: pointChartHtml(item.feature),
+            iconSize: [chartWidth, chartHeight],
+            iconAnchor: [chartWidth / 2 - item.offsetX, chartHeight - item.offsetY],
+            popupAnchor: [item.offsetX, -(chartHeight - item.offsetY - 2)]
+          }),
           riseOnHover: true
-        }),
-        onEachFeature: (feature, layer) => layer.bindPopup(popupHtml(feature), { maxWidth: 420 })
-      }).addTo(map);
+        }).bindPopup(popupHtml(item.feature), { maxWidth: 420 });
+        marker.addTo(window.changeLayer);
+
+        if (moved) {
+          const chartDotPoint = L.point(
+            item.point.x + item.offsetX,
+            item.point.y + item.offsetY - 7
+          );
+          L.polyline([item.latlng, map.containerPointToLatLng(chartDotPoint)], {
+            color: '#536273',
+            weight: 1.5,
+            opacity: 0.9,
+            interactive: false
+          }).addTo(window.changeLayer);
+        }
+      });
     }
 
     function renderViews() {
