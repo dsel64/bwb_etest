@@ -19,7 +19,8 @@
     .leaflet-marker-icon.point-chart-icon { cursor: grab; }
     .leaflet-marker-icon.point-chart-icon:active { cursor: grabbing; }
     .point-chart { position: relative; width: 112px; height: 90px; box-sizing: border-box; padding: 3px 5px 15px; background: rgba(255,255,255,.94); border: 1px solid #536273; border-radius: 5px; box-shadow: 0 1px 5px rgba(0,0,0,.35); }
-    .point-chart-bars { height: 68px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; border-bottom: 1px solid #6b7280; }
+    .point-chart-label { height: 13px; overflow: hidden; color: #111827; font: 700 9px/13px sans-serif; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+    .point-chart-bars { height: 54px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; border-bottom: 1px solid #6b7280; }
     .point-chart-column { width: 20px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
     .point-chart-value { position: absolute; bottom: calc(var(--bar-height) + 2px); font: 9px/1 sans-serif; color: #111827; white-space: nowrap; }
     .point-chart-bar { width: 14px; min-height: 2px; border-radius: 2px 2px 0 0; }
@@ -237,6 +238,9 @@
 
     function pointChartHtml(feature) {
       const values = valuesFor(feature);
+      const stationId = feature.properties && feature.properties['Station ID']
+        ? String(feature.properties['Station ID'])
+        : 'Station ID unavailable';
       const columns = values.map(item => {
         const ratio = barChartRatio(item.name, item.value);
         const height = ratio === 0 ? 2 : Math.max(3, ratio * 45);
@@ -244,7 +248,7 @@
         const shortValue = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
         return `<div class="point-chart-column" title="${escapeHtml(item.name)}: ${escapeHtml(formatted)}"><span class="point-chart-value" style="--bar-height:${height}px">${escapeHtml(shortValue)}</span><span class="point-chart-bar" style="height:${height}px;background:${item.color}"></span></div>`;
       }).join('');
-      return `<div class="point-chart" aria-label="Selected measurements bar chart"><div class="point-chart-bars">${columns || '<span class="point-chart-empty">No data</span>'}</div><span class="point-chart-dot"></span></div>`;
+      return `<div class="point-chart" aria-label="${escapeHtml(stationId)} selected measurements bar chart"><div class="point-chart-label" title="${escapeHtml(stationId)}">${escapeHtml(stationId)}</div><div class="point-chart-bars">${columns || '<span class="point-chart-empty">No data</span>'}</div><span class="point-chart-dot"></span></div>`;
     }
 
     function popupHtml(feature) {
@@ -517,6 +521,11 @@
           interactive: false
         }).addTo(window.changeLayer);
         lineByIndex.set(itemIndex, line);
+
+        marker.on('drag', event => {
+          item.chartLatLng = event.target.getLatLng();
+          line.setLatLngs([item.stationLatLng, item.chartLatLng]);
+        });
 
         marker.on('dragend', event => {
           item.chartLatLng = event.target.getLatLng();
