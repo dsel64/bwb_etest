@@ -9,6 +9,9 @@
     body { font: 16px sans-serif; margin: 1rem; }
     #map { height: 75vh; min-height: 420px; }
     .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin: 1rem 0; }
+    .scale-controls { display: inline-flex; align-items: center; gap: .35rem; }
+    #bar-scale { margin: -.25rem 0 .75rem; min-height: 1.25rem; color: #374151; font-size: 12px; }
+    #bar-scale strong { color: #111827; }
     #measurements { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
     #measurements label { display: inline-flex; align-items: center; gap: .35rem; }
     .measurement-color { width: 2rem; height: 1.5rem; padding: 1px; border: 1px solid #999; border-radius: 3px; cursor: pointer; }
@@ -43,8 +46,15 @@
       <legend>Measurements to chart (select up to 4; choose a color for each)</legend>
       <div id="measurements">Loading measurements…</div>
     </fieldset>
+    <label class="scale-controls">Bar scale:
+      <select id="bar-scale-mode">
+        <option value="linear">Standard</option>
+        <option value="logarithmic">Logarithmic</option>
+      </select>
+    </label>
   </div>
   <p id="status" role="status"></p>
+  <p id="bar-scale" aria-live="polite"></p>
   <div id="map"></div>
   <section id="trend-section">
     <h2>Selected measurements over time</h2>
@@ -72,6 +82,9 @@
     let selectedMeasurements = [];
     let currentMonth = null;
     let trendChart = null;
+    let barScaleMode = 'linear';
+    const barScaleModeEl = document.getElementById('bar-scale-mode');
+    const barScaleEl = document.getElementById('bar-scale');
 
     function numericValue(value) {
       if (value === null || value === undefined || String(value).trim() === '') return null;
@@ -178,17 +191,41 @@
       })).filter(item => item.value !== null);
     }
 
-    function sharedBarChartMaxMagnitude() {
-      return Math.max(0, ...features.flatMap(feature =>
-        valuesFor(feature).map(item => Math.abs(item.value))
-      ));
+    function sharedBarChartBounds() {
+      const values = features.flatMap(feature =>
+        valuesFor(feature).map(item => item.value)
+      );
+      if (!values.length) return { min: 0, max: 0 };
+      return { min: Math.min(...values), max: Math.max(...values) };
+    }
+
+    function barChartRatio(value) {
+      const { min, max } = sharedBarChartBounds();
+      if (max === min) return value === min ? 1 : 0;
+
+      if (barScaleMode === 'linear') {
+        return Math.max(0, Math.min(1, (value - min) / (max - min)));
+      }
+
+      const positiveOffset = min > 0 ? min : 0;
+      const transformedValue = Math.log10(Math.max(0, value - positiveOffset) + 1);
+      const transformedMax = Math.log10(Math.max(0, max - positiveOffset) + 1);
+      return transformedMax === 0 ? 0 : Math.max(0, Math.min(1, transformedValue / transformedMax));
+    }
+
+    function updateBarScaleLabel() {
+      const { min, max } = sharedBarChartBounds();
+      const modeLabel = barScaleMode === 'logarithmic' ? 'logarithmic' : 'standard';
+      barScaleEl.innerHTML = selectedMeasurements.length
+        ? `<strong>${escapeHtml(modeLabel[0].toUpperCase() + modeLabel.slice(1))} shared scale:</strong> ${escapeHtml(formatValue(min))} to ${escapeHtml(formatValue(max))}`
+        : '<strong>Shared scale:</strong> no measurements selected';
     }
 
     function pointChartHtml(feature) {
       const values = valuesFor(feature);
-      const maxMagnitude = sharedBarChartMaxMagnitude();
       const columns = values.map(item => {
-        const height = maxMagnitude === 0 ? 2 : Math.max(3, Math.abs(item.value) / maxMagnitude * 45);
+        const ratio = barChartRatio(item.value);
+        const height = ratio === 0 ? 2 : Math.max(3, ratio * 45);
         const formatted = formatValue(item.value);
         const shortValue = formatted.length > 7 ? `${formatted.slice(0, 6)}…` : formatted;
         return `<div class="point-chart-column" title="${escapeHtml(item.name)}: ${escapeHtml(formatted)}"><span class="point-chart-value" style="--bar-height:${height}px">${escapeHtml(shortValue)}</span><span class="point-chart-bar" style="height:${height}px;background:${item.color}"></span></div>`;
@@ -199,12 +236,14 @@
     function popupHtml(feature) {
       const properties = feature.properties || {};
       const values = valuesFor(feature);
-      const maxMagnitude = sharedBarChartMaxMagnitude();
       const rows = values.length ? values.map(item => {
-        const width = maxMagnitude === 0 ? 0 : Math.max(2, Math.abs(item.value) / maxMagnitude * 100);
+        const ratio = barChartRatio(item.value);
+        const width = ratio === 0 ? 0 : Math.max(2, ratio * 100);
         return `<div class="bar-row"><span>${escapeHtml(item.name)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${width}%;background:${item.color}"></span></span><span class="bar-value">${formatValue(item.value)}</span></div>`;
       }).join('') : '<p>No selected measurements have numeric values for this point.</p>';
-      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">Values are monthly station averages; all bars share the same scale.</div></div>`;
+      const { min, max } = sharedBarChartBounds();
+      const scaleName = barScaleMode === 'logarithmic' ? 'logarithmic' : 'standard';
+      return `<div class="chart-popup"><h3 class="chart-title">${escapeHtml(properties['Station ID'] || 'Station')} — ${escapeHtml(properties.Month)}</h3><div>Collection Date(s): ${escapeHtml(properties['Collection Date'] || '')}</div><div>Records averaged: ${escapeHtml(properties['Records averaged'] || 1)}</div><div class="bar-chart">${rows}</div><div class="chart-note">${scaleName[0].toUpperCase() + scaleName.slice(1)} shared scale: ${formatValue(min)} to ${formatValue(max)}. Values are monthly station averages.</div></div>`;
     }
 
     function renderTrendChart() {
@@ -260,6 +299,7 @@
     }
 
     function renderViews() {
+      updateBarScaleLabel();
       renderMap();
       renderTrendChart();
     }
@@ -323,6 +363,10 @@
         slider.addEventListener('input', () => {
           currentMonth = months[Number(slider.value)];
           renderMap();
+        });
+        barScaleModeEl.addEventListener('change', () => {
+          barScaleMode = barScaleModeEl.value;
+          renderViews();
         });
         renderViews();
       })
