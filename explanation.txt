@@ -1,0 +1,28 @@
+What do the numbers mean?
+
+9 statistics are measured by BWB's stations, which give people an estimate on Baltimore Harbor's health.
+
+Total Water Depth (ft)	
+Total measured water depth: fluctuations in this reflect the flow of mass into or out of Baltimore Harbor.
+
+Nitrate/Nitrite (mg/L)	
+nitrate (NO₃⁻) is a naturally occurring, odorless, and tasteless nitrogen-oxygen compound that can become a harmful pollutant at high concentrations. While small amounts are normal in soil and water, elevated levels usually point to runoff or waste contamination.
+
+Total Nitrogen (mg/L)	
+Total nitrogen is the combined concentration of all organic and inorganic nitrogen compounds present in a water sample. Usually measured in milligrams per liter (mg/L) or parts per million (ppm), it acts as a primary indicator of nutrient pollution in rivers, lakes, groundwater, and wastewater.
+
+Total Phosphorus (mg/L)	
+Total phosphorus measures the combined concentration of all dissolved and particulate phosphorus forms—organic, inorganic, and orthophosphates—present in a water sample. It is one of the most important indicators for tracking water quality and aquatic ecosystem health.
+
+Total Kjeldahl Nitrogen (mg/L)	
+Total Kjeldahl nitrogen (TKN) is a water-quality measurement of organic nitrogen plus ammonia/ammonium (typically reported as mg/L as N), and the Environmental Express Total Kjeldahl Nitrogen guide notes it pairs with nitrate and nitrite to give total nitrogen.
+
+Chlorophyll (µg/L)	
+In environmental science and water testing, "chlorophyll in water" (specifically chlorophyll-a) is a measurement used to track the amount of algae and cyanobacteria living in a lake, river, or reservoir.
+
+Enterococcus Bacteria (MPN/100mL) - A2LA Lab/Enterococcus Bacteria (MPN/100mL) - BWB Lab	
+In water testing, enterococci are a group of fecal indicator bacteria used to signal possible fecal contamination and potential disease-causing microbes—especially in recreational and coastal waters.
+
+
+Secchi Depth (m)
+Secchi depth is the depth at which a weighted disk lowered into water disappears from view, giving a quick, low-cost gauge of water clarity and how far sunlight penetrates. Deeper readings mean light reaches further down for photosynthesis and submerged plants; shallower readings often signal higher productivity or potential algal blooms.
